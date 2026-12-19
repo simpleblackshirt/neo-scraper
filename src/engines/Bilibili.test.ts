@@ -447,6 +447,47 @@ describe("gallery document grab without a matching title (fixture)", () => {
   });
 });
 
+describe("gallery artist from the en-locale title (fixture)", () => {
+  // Live format (2026-12-19, /en/ locale): the name leads the first segment,
+  // with " Articles" as the route suffix instead of 的个人空间.
+  const html = galleryHtml.replace(
+    "<title>柚黧Yoona的个人空间-柚黧Yoona个人主页-哔哩哔哩视频</title>",
+    "<title>柚黧Yoona Articles - 柚黧Yoona Column Posts - Collection - Bilibili Video</title>",
+  );
+  let res: ScrapeResults;
+
+  beforeAll(() => {
+    res = scrapeFixture("https://space.bilibili.com/33715929/upload/opus", html);
+  });
+
+  it("parses the artist from the en-locale title with the space profile url", () => {
+    for (const post of res.posts) {
+      expect(post).toHaveTag("柚黧yoona", "artist");
+      expect(post).toHaveTagProfileUrl("柚黧yoona", "https://space.bilibili.com/33715929");
+    }
+  });
+});
+
+describe("gallery artist from the rendered header (fixture)", () => {
+  // Locale-independent: .nickname carries the name on loaded pages whatever
+  // the title language - here the title matches no known format.
+  const html = galleryHtml
+    .replace("<title>柚黧Yoona的个人空间-柚黧Yoona个人主页-哔哩哔哩视频</title>", "<title>UNKNOWN_TITLE_FORMAT</title>")
+    .replace('<div class="space-header">', '<div class="space-header"><div class="nickname">柚黧Yoona</div>');
+  let res: ScrapeResults;
+
+  beforeAll(() => {
+    res = scrapeFixture("https://space.bilibili.com/33715929/upload/opus", html);
+  });
+
+  it("parses the artist from .nickname with the space profile url", () => {
+    for (const post of res.posts) {
+      expect(post).toHaveTag("柚黧yoona", "artist");
+      expect(post).toHaveTagProfileUrl("柚黧yoona", "https://space.bilibili.com/33715929");
+    }
+  });
+});
+
 describe("gallery element grab (fixture)", () => {
   it("resolves a wrapped cover to its card post", () => {
     const res = scrapeElementFixture(

@@ -267,22 +267,31 @@ function galleryUidFromPath(path: string): string | undefined {
 }
 
 /**
- * The UP display name of a space page, from the document title
- * ("柚黧Yoona的个人空间-柚黧Yoona个人主页-哔哩哔哩视频"). The title carries the
- * name even on risk-controlled (logged-out) page loads, where the rendered
- * header is not; no title match -> no artist tag (the uid alone would make a
- * numeric tag name).
+ * The UP display name of a space page, from the document title. The title
+ * carries the name even on risk-controlled (logged-out) page loads, where
+ * the rendered header is not. Locale formats observed live (2026-12-19):
+ * zh-Hans: "柚黧Yoona的个人空间-柚黧Yoona个人主页-哔哩哔哩视频"
+ * en:      "柚黧Yoona Articles - 柚黧Yoona Column Posts - Collection - Bilibili Video"
+ * No known format -> no artist tag (the uid alone would make a numeric tag
+ * name).
  */
 function artistFromSpaceTitle(title: string): string | undefined {
-  return /^(.+?)的个人空间/.exec(title)?.[1]?.trim() || undefined;
+  return (
+    /^(.+?)的个人空间/.exec(title)?.[1]?.trim() ||
+    /^(.+?)\s+(?:Articles|Column\s+Posts)\s+-/.exec(title)?.[1]?.trim() ||
+    undefined
+  );
 }
 
 /**
- * The gallery page's artist: display name from the space title, profile url
- * from the uid in the listing path.
+ * The gallery page's artist: the rendered header name first (locale-
+ * independent; verified as .nickname on loaded pages), then the title parse
+ * (covers risk-controlled loads whose header never mounts). Profile url from
+ * the uid in the listing path.
  */
 function artistForGallery(document: Document): ScrapedTag | undefined {
-  const name = artistFromSpaceTitle(document.title);
+  const name =
+    document.querySelector(".nickname")?.textContent?.trim() || artistFromSpaceTitle(document.title) || undefined;
   if (!name) {
     return undefined;
   }
