@@ -9,6 +9,7 @@ export default class NeoScraper {
     if (useDefaultEngines) {
       this.engines.push(
         new engines.AnimePictures(),
+        new engines.Bilibili(),
         new engines.Bluesky(),
         new engines.Danbooru(),
         new engines.e621(),
@@ -29,7 +30,7 @@ export default class NeoScraper {
         new engines.Twitter(),
         new engines.Weibo(),
         new engines.Xiaohongshu(),
-        new engines.Zerochan()
+        new engines.Zerochan(),
       );
       this.fallbackEngine = new engines.Fallback();
     }
