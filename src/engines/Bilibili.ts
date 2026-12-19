@@ -18,13 +18,14 @@ export function upgradeHdslbImageUrl(url: string): string {
  * The bfs content paths that hold post artwork. Everything else under
  * i0.hdslb.com/bfs is page chrome: /bfs/face/ avatars, /bfs/vip/ and
  * /bfs/banner/ decorations, /bfs/emote/ emoticons, /bfs/static/ UI assets.
+ * Exported for the extension's tier-1 URL rewrite resolvers.
  */
-const contentMediaPath = /^\/bfs\/(new_dyn|article|album)\//i;
+export const hdslbContentMediaPath = /^\/bfs\/(new_dyn|article|album)\//i;
 
 function isHdslbContentUrl(url: string, baseUrl: string): boolean {
   try {
     const parsed = new URL(url, baseUrl);
-    return /(^|\.)hdslb\.com$/i.test(parsed.hostname) && contentMediaPath.test(parsed.pathname);
+    return /(^|\.)hdslb\.com$/i.test(parsed.hostname) && hdslbContentMediaPath.test(parsed.pathname);
   } catch {
     return false;
   }
