@@ -372,7 +372,7 @@ describe("element grab: full-screen PhotoSwipe viewer", () => {
 // anchors may wrap the cover or sit beside it, so cards are resolved by
 // permalink proximity.
 
-const galleryHtml = `<html><body>
+const galleryHtml = `<html><head><title>柚黧Yoona的个人空间-柚黧Yoona个人主页-哔哩哔哩视频</title></head><body>
   <div class="space-header"><img src="//i1.hdslb.com/bfs/face/aa23b1ac846be09c7ddd9cd7dfdb311d25e5196b.jpg@96w_96h_1c_1s.webp"></div>
   <div class="card-list">
     <div class="opus-card">
@@ -408,6 +408,13 @@ describe("gallery document grab (fixture)", () => {
     expect(res.posts[1]).toHaveSource("https://www.bilibili.com/opus/781877901453688913");
   });
 
+  it("tags every post with the space owner as artist (name from the title, profile url from the path uid)", () => {
+    for (const post of res.posts) {
+      expect(post).toHaveTag("柚黧yoona", "artist");
+      expect(post).toHaveTagProfileUrl("柚黧yoona", "https://space.bilibili.com/33715929");
+    }
+  });
+
   it("does not scrape the space header avatar", () => {
     expect(res.posts.find((p) => p.contentUrl.indexOf("face") != -1)).toBeUndefined();
   });
@@ -415,6 +422,28 @@ describe("gallery document grab (fixture)", () => {
   it("uploads from client-fetched content with the bilibili referer", () => {
     expect(res.posts.every((p) => p.uploadMode == "content")).toBe(true);
     expect(res.posts.every((p) => p.referrer == "https://www.bilibili.com/")).toBe(true);
+  });
+});
+
+describe("gallery document grab without a matching title (fixture)", () => {
+  // Risk control or an unexpected title shape: posts still resolve, the
+  // artist tag is simply absent (a uid-only tag name would be noise).
+  const html = galleryHtml.replace(
+    "<title>柚黧Yoona的个人空间-柚黧Yoona个人主页-哔哩哔哩视频</title>",
+    "<title>哔哩哔哩 (゜-゜)つロ 干杯~-bilibili</title>",
+  );
+  let res: ScrapeResults;
+
+  beforeAll(() => {
+    res = scrapeFixture("https://space.bilibili.com/33715929/upload/opus", html);
+  });
+
+  it("still finds the card posts", () => {
+    expect(res.posts.length).toBe(2);
+  });
+
+  it("carries no artist tag", () => {
+    expect(res.posts.every((p) => p.tags.length == 0)).toBe(true);
   });
 });
 
@@ -430,6 +459,8 @@ describe("gallery element grab (fixture)", () => {
       "https://i1.hdslb.com/bfs/new_dyn/0c5e6957c39646cc6e21d2ad5f6a76f833715929.jpg",
     );
     expect(res.posts[0]).toHaveSource("https://www.bilibili.com/opus/1252673082187841559");
+    expect(res.posts[0]).toHaveTag("柚黧yoona", "artist");
+    expect(res.posts[0]).toHaveTagProfileUrl("柚黧yoona", "https://space.bilibili.com/33715929");
   });
 
   it("resolves a sibling cover (anchor beside the image) to its card post", () => {
@@ -443,6 +474,8 @@ describe("gallery element grab (fixture)", () => {
       "https://i1.hdslb.com/bfs/new_dyn/afbde90f97f3a2c7fb01d35e18eda33d33715929.png",
     );
     expect(res.posts[0]).toHaveSource("https://www.bilibili.com/opus/781877901453688913");
+    expect(res.posts[0]).toHaveTag("柚黧yoona", "artist");
+    expect(res.posts[0]).toHaveTagProfileUrl("柚黧yoona", "https://space.bilibili.com/33715929");
   });
 
   it("yields nothing for non-media targets outside cards", () => {

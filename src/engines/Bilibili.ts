@@ -258,11 +258,43 @@ function metadataFromDom(scope: Element | Document): OpusMetadata {
   return metadata;
 }
 
+/**
+ * The UP uid of a gallery page, from the listing path
+ * (space.bilibili.com/<uid>/upload/opus, locale segment tolerated).
+ */
+function galleryUidFromPath(path: string): string | undefined {
+  return /(?:^|\/)(\d+)\/upload\/opus/.exec(path)?.[1];
+}
+
+/**
+ * The UP display name of a space page, from the document title
+ * ("柚黧Yoona的个人空间-柚黧Yoona个人主页-哔哩哔哩视频"). The title carries the
+ * name even on risk-controlled (logged-out) page loads, where the rendered
+ * header is not; no title match -> no artist tag (the uid alone would make a
+ * numeric tag name).
+ */
+function artistFromSpaceTitle(title: string): string | undefined {
+  return /^(.+?)的个人空间/.exec(title)?.[1]?.trim() || undefined;
+}
+
+/**
+ * The gallery page's artist: display name from the space title, profile url
+ * from the uid in the listing path.
+ */
+function artistForGallery(document: Document): ScrapedTag | undefined {
+  const name = artistFromSpaceTitle(document.title);
+  if (!name) {
+    return undefined;
+  }
+  const uid = galleryUidFromPath(document.location.pathname);
+  return new ScrapedTag(name, "artist", uid ? "https://space.bilibili.com/" + uid : undefined);
+}
+
 export default class Bilibili extends ScrapeEngineBase {
   name = "bilibili";
   features: ScrapeEngineFeature[] = ["content", "tags", "tag_category", "source"];
   notes = [
-    "The author's name becomes an artist tag (with a space.bilibili.com profile url when the state payload carries the uid).",
+    "The author's name becomes an artist tag (with a space.bilibili.com profile url when the state payload carries the uid; gallery grabs take both from the space page's uid and title).",
     "Topics become tags; multi-image posts are scraped as multiple posts.",
     "The state script is removed from the live DOM after hydration - metadata falls back to the rendered DOM there.",
   ];
@@ -336,14 +368,15 @@ export default class Bilibili extends ScrapeEngineBase {
 
   /**
    * Scrapes the space gallery listing (space.bilibili.com/<uid>/upload/opus):
-   * one post per card artwork, sourced to the card's own opus permalink.
-   * Cards are resolved by permalink proximity, not by class name - the
-   * innermost ancestor that carries both an /opus/ permalink and content
-   * artwork is the card.
+   * one post per card artwork, sourced to the card's own opus permalink and
+   * tagged with the space owner as artist. Cards are resolved by permalink
+   * proximity, not by class name - the innermost ancestor that carries both
+   * an /opus/ permalink and content artwork is the card.
    */
   private scrapeGallery(document: Document): ScrapeResult {
     const result = new ScrapeResult(this.name);
     const baseUrl = document.location.href;
+    const artist = artistForGallery(document);
     const seen = new Set<string>();
 
     for (const img of Array.from(document.querySelectorAll("img"))) {
@@ -367,6 +400,7 @@ export default class Bilibili extends ScrapeEngineBase {
         post.contentUrl = contentUrl;
         post.contentType = guessContentType(contentUrl);
         post.sources = [source];
+        post.tags = artist ? [artist] : [];
         // The full version of the pic, fetched by the client (see
         // scrapeOpusPage for the hotlink rationale).
         post.uploadMode = "content";
@@ -510,9 +544,9 @@ export default class Bilibili extends ScrapeEngineBase {
 
   /**
    * Scrapes a gallery card resolved by permalink proximity: the card's
-   * artwork sourced to its own opus permalink. The listing card carries no
-   * author or topic markup - metadata belongs to the opus page, which the
-   * popup reaches through the source url.
+   * artwork sourced to its own opus permalink and tagged with the space
+   * owner as artist (the listing card carries no author markup - the artist
+   * comes from the space page's uid + title, see artistForGallery).
    */
   private scrapeGalleryCard(card: Element): ScrapeResult {
     const result = new ScrapeResult(this.name);
@@ -522,6 +556,7 @@ export default class Bilibili extends ScrapeEngineBase {
       return result;
     }
     const source = "https://www.bilibili.com/opus/" + id;
+    const artist = artistForGallery(document);
 
     for (const contentUrl of contentUrlsFromScope(card, document.location.href)) {
       const post = new ScrapedPost();
@@ -529,6 +564,7 @@ export default class Bilibili extends ScrapeEngineBase {
       post.contentUrl = contentUrl;
       post.contentType = guessContentType(contentUrl);
       post.sources = [source];
+      post.tags = artist ? [artist] : [];
       post.uploadMode = "content";
       post.referrer = "https://www.bilibili.com/";
       result.tryAddPost(post);
