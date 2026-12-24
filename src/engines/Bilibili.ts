@@ -2,30 +2,39 @@ import { ScrapeEngineBase, ScrapeResult, ScrapedPost, ScrapedTag, ScrapeEngineFe
 import { guessContentType } from "../Utility.js";
 
 /**
- * Strips hdslb.com's rendition suffix from an image url to get the original
- * upload:
+ * Strips the rendition suffix from a bilibili CDN image url to get the
+ * original upload:
  * https://i0.hdslb.com/bfs/new_dyn/x.png@380w_560h_1e_1c.webp
  * -> https://i0.hdslb.com/bfs/new_dyn/x.png
- * Original urls without a suffix pass through unchanged. Exported for the
- * extension's tier-1 URL rewrite resolvers, which run in the background
- * without a DOM.
+ * The suffix sits at the url end: @-tokens of dimensions and rendition
+ * options, newer renditions ending in an explicit format (.webp/.avif/...),
+ * older album renditions formatless (x.png@1416w_798h_1c). The strip
+ * therefore matches any @-suffix over rendition-grammar chars that carries
+ * at least one digit - bfs base names never contain @ - so both shapes
+ * collapse onto the original. Original urls without a suffix pass through
+ * unchanged. Exported for the extension's tier-1 URL rewrite resolvers,
+ * which run in the background without a DOM.
  */
-export function upgradeHdslbImageUrl(url: string): string {
-  return url.replace(/@[^@/]+\.(webp|avif|jpe?g|png|gif|heif|heic)\.?$/i, "");
+export function upgradeBiliImageUrl(url: string): string {
+  return url.replace(/@[\w!.-]*\d[\w!.-]*$/, "");
 }
 
 /**
- * The bfs content paths that hold post artwork. Everything else under
- * i0.hdslb.com/bfs is page chrome: /bfs/face/ avatars, /bfs/vip/ and
- * /bfs/banner/ decorations, /bfs/emote/ emoticons, /bfs/static/ UI assets.
- * Exported for the extension's tier-1 URL rewrite resolvers.
+ * The bfs content paths that hold post artwork, served by both media CDNs
+ * (hdslb.com and biliimg.com - older dynamics host on album.biliimg.com).
+ * Everything else under the CDNs is page chrome: /bfs/face/ avatars,
+ * /bfs/vip/ and /bfs/banner/ decorations, /bfs/emote/ emoticons, /bfs/static/
+ * UI assets. Exported for the extension's tier-1 URL rewrite resolvers.
  */
-export const hdslbContentMediaPath = /^\/bfs\/(new_dyn|article|album)\//i;
+export const biliContentMediaPath = /^\/bfs\/(new_dyn|article|album)\//i;
 
-function isHdslbContentUrl(url: string, baseUrl: string): boolean {
+/** True when hostname is either bilibili media CDN itself or a subdomain. */
+const biliMediaHost = /(^|\.)(?:hdslb|biliimg)\.com$/i;
+
+function isBiliContentUrl(url: string, baseUrl: string): boolean {
   try {
     const parsed = new URL(url, baseUrl);
-    return /(^|\.)hdslb\.com$/i.test(parsed.hostname) && hdslbContentMediaPath.test(parsed.pathname);
+    return biliMediaHost.test(parsed.hostname) && biliContentMediaPath.test(parsed.pathname);
   } catch {
     return false;
   }
@@ -230,10 +239,10 @@ function contentUrlsFromScope(scope: Element | Document, baseUrl: string): strin
   for (const img of Array.from(scope.querySelectorAll("img"))) {
     for (const candidate of imgUrlCandidates(img)) {
       const absolute = absoluteUrl(candidate, baseUrl);
-      if (!isHdslbContentUrl(absolute, baseUrl)) {
+      if (!isBiliContentUrl(absolute, baseUrl)) {
         continue;
       }
-      const contentUrl = upgradeHdslbImageUrl(absolute);
+      const contentUrl = upgradeBiliImageUrl(absolute);
       if (!seen.has(contentUrl)) {
         seen.add(contentUrl);
         urls.push(contentUrl);
@@ -347,8 +356,8 @@ export default class Bilibili extends ScrapeEngineBase {
         if (!pic.url) {
           continue;
         }
-        const contentUrl = upgradeHdslbImageUrl(absoluteUrl(pic.url, baseUrl));
-        if (isHdslbContentUrl(contentUrl, baseUrl) && !contentUrls.includes(contentUrl)) {
+        const contentUrl = upgradeBiliImageUrl(absoluteUrl(pic.url, baseUrl));
+        if (isBiliContentUrl(contentUrl, baseUrl) && !contentUrls.includes(contentUrl)) {
           contentUrls.push(contentUrl);
         }
       }
@@ -626,6 +635,6 @@ function galleryCardFrom(target: Element): Element | null {
 
 function hasContentImage(el: Element, baseUrl: string): boolean {
   return Array.from(el.querySelectorAll("img")).some((img) =>
-    imgUrlCandidates(img).some((candidate) => isHdslbContentUrl(candidate, baseUrl)),
+    imgUrlCandidates(img).some((candidate) => isBiliContentUrl(candidate, baseUrl)),
   );
 }

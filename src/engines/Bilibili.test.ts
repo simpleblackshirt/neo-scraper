@@ -1,21 +1,29 @@
 import { ScrapeResults } from "../ScrapeEngine.js";
 import { scrapeElementFixture, scrapeFixture } from "../test/fixture.js";
-import { upgradeHdslbImageUrl } from "./Bilibili.js";
+import { upgradeBiliImageUrl } from "./Bilibili.js";
 
-test("upgradeHdslbImageUrl", () => {
-  expect(upgradeHdslbImageUrl("https://i0.hdslb.com/bfs/new_dyn/x.png@380w_560h_1e_1c.webp")).toBe(
+test("upgradeBiliImageUrl", () => {
+  expect(upgradeBiliImageUrl("https://i0.hdslb.com/bfs/new_dyn/x.png@380w_560h_1e_1c.webp")).toBe(
     "https://i0.hdslb.com/bfs/new_dyn/x.png",
   );
-  expect(upgradeHdslbImageUrl("https://i0.hdslb.com/bfs/new_dyn/x.jpg@1052w_!web-dynamic.webp")).toBe(
+  expect(upgradeBiliImageUrl("https://i0.hdslb.com/bfs/new_dyn/x.jpg@1052w_!web-dynamic.webp")).toBe(
     "https://i0.hdslb.com/bfs/new_dyn/x.jpg",
   );
-  expect(upgradeHdslbImageUrl("//i1.hdslb.com/bfs/new_dyn/x.jpg@264w_264h_1e_1c.avif")).toBe(
+  expect(upgradeBiliImageUrl("//i1.hdslb.com/bfs/new_dyn/x.jpg@264w_264h_1e_1c.avif")).toBe(
     "//i1.hdslb.com/bfs/new_dyn/x.jpg",
   );
-  expect(upgradeHdslbImageUrl("https://i0.hdslb.com/bfs/new_dyn/x.png")).toBe("https://i0.hdslb.com/bfs/new_dyn/x.png");
+  // Older album renditions end without an explicit format.
+  expect(upgradeBiliImageUrl("//album.biliimg.com/bfs/new_dyn/x.png@1416w_798h_1c")).toBe(
+    "//album.biliimg.com/bfs/new_dyn/x.png",
+  );
+  expect(upgradeBiliImageUrl("https://i0.hdslb.com/bfs/new_dyn/x.png")).toBe("https://i0.hdslb.com/bfs/new_dyn/x.png");
   // Query strings keep the url intact (no rendition suffix at the end).
-  expect(upgradeHdslbImageUrl("https://i0.hdslb.com/bfs/new_dyn/x.png?avif=1")).toBe(
+  expect(upgradeBiliImageUrl("https://i0.hdslb.com/bfs/new_dyn/x.png?avif=1")).toBe(
     "https://i0.hdslb.com/bfs/new_dyn/x.png?avif=1",
+  );
+  // A suffix without digits is no rendition (e.g. a lookalike query tail).
+  expect(upgradeBiliImageUrl("https://i0.hdslb.com/bfs/new_dyn/x.png?foo=bar@baz")).toBe(
+    "https://i0.hdslb.com/bfs/new_dyn/x.png?foo=bar@baz",
   );
 });
 
@@ -235,6 +243,72 @@ describe("get pure-image dynamic from top album (fixture)", () => {
   });
 });
 
+// Real page shape of https://www.bilibili.com/opus/897286945233698817:
+// older dynamics host their art on album.biliimg.com instead of the
+// i0.hdslb.com CDN, and the album DOM renders a formatless rendition
+// suffix (no trailing .webp/.avif). The state pic carries the bare
+// original. https://www.bilibili.com/opus/880635245365297187 is the same
+// shape with a .jpg.
+
+const biliimgStateScript = `<script>window.__INITIAL_STATE__={"bmgDefDomain":"","isMac":false,"modern":true,"id":"897286945233698817","detail":{"id_str":"897286945233698817","type":0,"basic":{"comment_type":11,"comment_id_str":"307991363","title":"柚黧Yoona的动态 - 哔哩哔哩","uid":"33715929"},"modules":[{"module_type":"MODULE_TYPE_TOP","module_top":{"display":{"type":1,"album":{"pics":[{"url":"https://album.biliimg.com/bfs/new_dyn/276da2e4b5d3abdc8dd00debda16f2d433715929.png","width":2200,"height":3200}]}}}},{"module_type":"MODULE_TYPE_AUTHOR","module_author":{"type":"AUTHOR_TYPE_NORMAL","face":"https://i0.hdslb.com/bfs/face/aa23b1ac846be09c7ddd9cd7dfdb311d25e5196b.jpg","name":"柚黧Yoona","mid":33715929,"jump_url":"//space.bilibili.com/33715929"}},{"module_type":"MODULE_TYPE_CONTENT","module_content":{"paragraphs":[{"para_type":1,"pic":{"pics":[]}}]}}]}};</script>`;
+
+const biliimgAlbumHtml = `<div class="opus-module-top">
+    <div class="opus-module-top__display">
+      <div class="opus-module-top__album">
+        <div class="opus-module-top__album__cover">
+          <div class="b-img"><picture class="b-img__inner">
+            <img src="//album.biliimg.com/bfs/new_dyn/276da2e4b5d3abdc8dd00debda16f2d433715929.png@1416w_798h_1c">
+          </picture></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="opus-module-author"><div class="opus-module-author__name">柚黧Yoona</div></div>`;
+
+describe("get opus art hosted on album.biliimg.com (fixture)", () => {
+  const pageUrl = "https://www.bilibili.com/opus/897286945233698817";
+  let res: ScrapeResults;
+
+  beforeAll(() => {
+    res = scrapeFixture(pageUrl, `<html><body><div class="opus-detail"><div class="bili-opus-view">${biliimgAlbumHtml}</div></div></body></html>`);
+  });
+
+  it("should strip the formatless rendition suffix for the original upload", () => {
+    expect(res.posts.length).toBe(1);
+    expect(res.posts[0].contentUrl).toBe(
+      "https://album.biliimg.com/bfs/new_dyn/276da2e4b5d3abdc8dd00debda16f2d433715929.png",
+    );
+  });
+
+  it("should have the author from the rendered module and the canonical source", () => {
+    expect(res.posts[0]).toHaveTag("柚黧yoona", "artist");
+    expect(res.posts[0]).toHaveSource(pageUrl);
+  });
+});
+
+describe("get biliimg art from the state payload backstop (fixture)", () => {
+  // No album in the DOM (the backstop path): the state's album pic must be
+  // accepted on the biliimg host too.
+  const pageUrl = "https://www.bilibili.com/opus/897286945233698817";
+  let res: ScrapeResults;
+
+  beforeAll(() => {
+    res = scrapeFixture(pageUrl, `<html><body><div class="opus-detail"><div class="bili-opus-view">${biliimgStateScript}</div></div></body></html>`);
+  });
+
+  it("should find the state album pic at its bare original url", () => {
+    expect(res.posts.length).toBe(1);
+    expect(res.posts[0].contentUrl).toBe(
+      "https://album.biliimg.com/bfs/new_dyn/276da2e4b5d3abdc8dd00debda16f2d433715929.png",
+    );
+  });
+
+  it("should have the state author as artist tag with the space profile url", () => {
+    expect(res.posts[0]).toHaveTag("柚黧yoona", "artist");
+    expect(res.posts[0]).toHaveTagProfileUrl("柚黧yoona", "https://space.bilibili.com/33715929");
+  });
+});
+
 describe("reject opus page chrome images (fixture)", () => {
   const pageUrl = "https://www.bilibili.com/opus/781877901453688913";
   const html = `<html><body><div class="opus-detail"><div class="bili-opus-view">
@@ -242,6 +316,7 @@ describe("reject opus page chrome images (fixture)", () => {
     <img src="//i1.hdslb.com/bfs/face/aa23b1ac846be09c7ddd9cd7dfdb311d25e5196b.jpg@96w_96h_1c_1s.webp">
     <img src="https://i0.hdslb.com/bfs/vip/ca7726b7e56549c411289594a40ef4cce5478d98.png@120w_68h.webp">
     <img src="//i0.hdslb.com/bfs/static/jinkela/video/asserts/22-coin-ani.png">
+    <img src="//album.biliimg.com/bfs/face/aa23b1ac846be09c7ddd9cd7dfdb311d25e5196b.jpg@96w_96h_1c.webp">
   </div></div></body></html>`;
 
   it("should find no posts from page chrome", () => {
@@ -444,6 +519,25 @@ describe("gallery document grab without a matching title (fixture)", () => {
 
   it("carries no artist tag", () => {
     expect(res.posts.every((p) => p.tags.length == 0)).toBe(true);
+  });
+});
+
+describe("gallery card hosting on album.biliimg.com (fixture)", () => {
+  // Older cards render their cover on the biliimg CDN with a formatless
+  // rendition suffix; the card upgrade must reach the original there too.
+  const html = galleryHtml.replace(
+    `//i1.hdslb.com/bfs/new_dyn/afbde90f97f3a2c7fb01d35e18eda33d33715929.png@380w_560h_1e_1c.webp`,
+    `//album.biliimg.com/bfs/new_dyn/afbde90f97f3a2c7fb01d35e18eda33d33715929.png@380w_560h_1c`,
+  );
+
+  it("upgrades the card cover to its original biliimg url", () => {
+    const res = scrapeFixture("https://space.bilibili.com/33715929/upload/opus", html);
+    expect(res.posts.map((x) => x.contentUrl)).toContain(
+      "https://album.biliimg.com/bfs/new_dyn/afbde90f97f3a2c7fb01d35e18eda33d33715929.png",
+    );
+    expect(res.posts.find((p) => p.contentUrl.indexOf("afbde90f") != -1)).toHaveSource(
+      "https://www.bilibili.com/opus/781877901453688913",
+    );
   });
 });
 
