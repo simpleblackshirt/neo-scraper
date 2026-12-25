@@ -253,8 +253,9 @@ describe("get xiaohongshu note viewer overlay (fixture)", () => {
     expect(res.posts[0]).toHaveTag("overlay_artist", "artist");
     expect(res.posts[0]).toHaveTag("sometag");
     expect(res.posts[0]).toHaveTag("othertag");
-    // The author row's profile link becomes the artist tag's profile url.
-    expect(res.posts[0]).toHaveTagProfileUrl("overlay_artist", "https://www.xiaohongshu.com/user/profile/5a");
+    // The author row's profile link becomes the artist tag's profile url,
+    // on the browsed host and without params.
+    expect(res.posts[0]).toHaveTagProfileUrl("overlay_artist", "https://www.rednote.com/user/profile/5a");
     // The listing page's card behind the overlay must not bleed in.
     expect(res.posts[0].tags.map((x) => x.name)).not.toContain("grid_tag");
     expect(res.posts[0].tags.map((x) => x.name)).not.toContain("grid_author");
@@ -265,28 +266,32 @@ describe("get xiaohongshu note viewer overlay (fixture)", () => {
   });
 });
 
-describe("get xiaohongshu overlay author profile url canonicalization (fixture)", () => {
-  // Real rednote overlay markup: the author row's href carries tracking
-  // params (xsec_token etc.). The profile url is rebuilt on the canonical
-  // host without them, matching the state-path profile urls.
-  const pageUrl =
-    "https://www.rednote.com/discovery/item/6ae339a0000000002b010e55?xsec_token=ABp3S2vfP8R4s2aGcXAT4ekB8blcaN218xAu9HpxThevg=&xsec_source=pc_like";
-  const html = `<html><body>
-    <div id="noteContainer" class="note-container">
-      <div class="note-slider">
-        <div class="swiper-slide"><div class="img-container"><img src="https://sns-web-i10.rednotecdn.com/202611020318/x/notes_pre_post/img1!nd_dft_wgth_webp_3"></div></div>
+describe("get xiaohongshu overlay author profile url (fixture)", () => {
+  // Real overlay markup: the author row's href carries tracking params
+  // (xsec_token etc.). The profile url is rebuilt without them, keeping
+  // the browsed host - the same account id is served on both hosts.
+  const scrapeOverlay = (pageUrl: string) => {
+    const html = `<html><body>
+      <div id="noteContainer" class="note-container">
+        <div class="note-slider">
+          <div class="swiper-slide"><div class="img-container"><img src="https://sns-web-i10.rednotecdn.com/202611020318/x/notes_pre_post/img1!nd_dft_wgth_webp_3"></div></div>
+        </div>
+        <div class="author-container"><a class="name" href="/user/profile/5a?xsec_token=ABNrj4EG-jQ4tsUgfSTYb_C3ECcTRtSt-4LcoaSVqafPw=&xsec_source=pc_note&channel_type=web_user_page&parent_page_channel_type=web_user_board">Overlay Artist</a></div>
       </div>
-      <div class="author-container"><a class="name" href="/user/profile/5a?xsec_token=ABNrj4EG-jQ4tsUgfSTYb_C3ECcTRtSt-4LcoaSVqafPw=&xsec_source=pc_note&channel_type=web_user_page&parent_page_channel_type=web_user_board">Overlay Artist</a></div>
-    </div>
-    <script>window.__INITIAL_STATE__={"note":{"noteDetailMap":{"undefined":{"note":{}}}}}</script>
-    </body></html>`;
-  let res: ScrapeResults;
+      <script>window.__INITIAL_STATE__={"note":{"noteDetailMap":{"undefined":{"note":{}}}}}</script>
+      </body></html>`;
+    return scrapeFixture(pageUrl, html);
+  };
 
-  beforeAll(() => {
-    res = scrapeFixture(pageUrl, html);
+  it("should rebuild the author href as a clean profile url on the browsed host", () => {
+    const res = scrapeOverlay(
+      "https://www.rednote.com/discovery/item/6ae339a0000000002b010e55?xsec_token=ABp3S2vfP8R4s2aGcXAT4ekB8blcaN218xAu9HpxThevg=&xsec_source=pc_like",
+    );
+    expect(res.posts[0]).toHaveTagProfileUrl("overlay_artist", "https://www.rednote.com/user/profile/5a");
   });
 
-  it("should rebuild the author href as a canonical profile url", () => {
+  it("should keep the xiaohongshu host when browsed there", () => {
+    const res = scrapeOverlay("https://www.xiaohongshu.com/explore/6ae339a0000000002b010e55?xsec_token=AB&xsec_source=pc_like");
     expect(res.posts[0]).toHaveTagProfileUrl("overlay_artist", "https://www.xiaohongshu.com/user/profile/5a");
   });
 });

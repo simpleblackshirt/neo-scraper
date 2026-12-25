@@ -64,16 +64,19 @@ function profileUrlFromUserId(userId: string | undefined): string | undefined {
 }
 
 /**
- * The canonical profile url from an author link href. The href is the only
+ * The clean profile url from an author link href. The href is the only
  * profile reference in the overlay markup, but it carries tracking params
- * (xsec_token etc.) and may use the rednote.com host - the profile lives on
- * both hosts under the same user id, so hrefs matching the profile path are
- * rebuilt on the canonical host. Anything else is not a profile link.
+ * (xsec_token etc.), so hrefs matching the profile path are rebuilt without
+ * them on the browsed host (the profile lives on xiaohongshu.com and
+ * rednote.com alike). Anything else is not a profile link.
  */
 function profileUrlFromHref(href: string, baseUrl: string): string | undefined {
   try {
-    const match = /^\/user\/profile\/([a-f0-9]+)$/.exec(new URL(href, baseUrl).pathname);
-    return match ? profileUrlFromUserId(match[1]) : undefined;
+    const url = new URL(href, baseUrl);
+    if (!/^\/user\/profile\/[a-f0-9]+$/.test(url.pathname)) {
+      return undefined;
+    }
+    return url.origin + url.pathname;
   } catch {
     return undefined;
   }
@@ -352,8 +355,9 @@ export default class Xiaohongshu extends ScrapeEngineBase {
       if (authorName?.trim()) {
         // The name anchor links to the author's profile; the span variant
         // renders without a link, in which case no profile url is known.
-        // Hrefs matching the profile path become canonical urls; anything
-        // else keeps the verbatim absolute url as a markup-change fallback.
+        // Hrefs matching the profile path become clean urls on the browsed
+        // host; anything else keeps the verbatim absolute url as a
+        // markup-change fallback.
         const href = authorAnchor?.getAttribute("href");
         const profileUrl = href
           ? (profileUrlFromHref(href, document.location.href) ??
