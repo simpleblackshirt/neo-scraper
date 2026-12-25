@@ -1036,10 +1036,83 @@ describe("element grab: the XDS media overlay maps back to the owning article", 
     expect(res.posts[0].contentUrl).toBe("https://pbs.twimg.com/media/FAAA111?format=jpg&name=orig");
   });
 
-  it("stays null when the overlay names a status with no matching article", () => {
-    const html = overlayTimelineHtml.replace("/TimelineArtist/status/999", "/GhostUser/status/1");
-    const res = scrapeElementFixture("https://x.com/home", html, "a[aria-hidden='true']");
-    expect(res.posts).toHaveLength(0);
+  it("scrapes the overlay itself when no article carries its status (media-tab grid shape)", () => {
+    // No article matches the overlay's status and no lightbox is open - the
+    // profile media tab's grid looks exactly like this (wrapper anchors, no
+    // matching articles). The overlay's own href names the post, so it is the
+    // container and scrapes as its own post instead of dropping the grab.
+    const html = overlayTimelineHtml.replaceAll(
+      "/TimelineArtist/status/999/photo/1",
+      "/GhostUser/status/1/photo/1",
+    );
+    const res = scrapeElementFixture("https://x.com/GhostUser/media", html, "a[aria-hidden='true']");
+    expect(res.posts).toHaveLength(1);
+    expect(res.posts[0].contentUrl).toBe("https://pbs.twimg.com/media/FAAA111?format=jpg&name=orig");
+    expect(res.posts[0]).toHaveSource("https://x.com/GhostUser/status/1");
+    expect(res.posts[0]).toHaveTag("ghostuser", "artist");
+    expect(res.posts[0].pageUrl).toBe("https://x.com/GhostUser/status/1");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Profile media tab grid (live capture, 2026-12-24, logged-in x.com desktop):
+// no articles anywhere - each cell image sits in its own /status/<id>/photo/<n>
+// anchor (role=link) inside a cellInnerDiv list item. findPostContainer's
+// overlay branch parses the anchor's status but historically found no matching
+// article and bailed, leaving the grab to the consumer's CDN rewrite tier -
+// which attaches the /media tab url as the post source.
+// ---------------------------------------------------------------------------
+
+const mediaTabHtml = `<html><body>
+  <main>
+    <section role="region">
+      <div data-testid="cellInnerDiv">
+        <div role="listitem">
+          <a role="link" href="/kyo_zip/status/1922270705929883875/photo/1">
+            <img src="https://pbs.twimg.com/media/MEDOne?format=jpg&amp;name=small" alt="Image">
+          </a>
+        </div>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <div role="listitem">
+          <a role="link" href="/kyo_zip/status/1922270705929883876/photo/1">
+            <img src="https://pbs.twimg.com/media/MEDTwo?format=jpg&amp;name=small" alt="Image">
+          </a>
+          <a role="link" href="/kyo_zip/status/1922270705929883876/photo/2">
+            <img src="https://pbs.twimg.com/media/MEDThree?format=jpg&amp;name=small" alt="Image">
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+  </body></html>`;
+
+describe("element grab: profile media tab grid cell", () => {
+  const pageUrl = "https://x.com/kyo_zip/media";
+  const engine = new Twitter();
+
+  it("resolves the cell's status anchor as the post container", () => {
+    const dom = new JSDOM(mediaTabHtml, { url: pageUrl });
+    const img = dom.window.document.querySelector("img[src*='MEDOne']")!;
+    expect(engine.findPostContainer!(img)).toBe(dom.window.document.querySelector("a[href*='photo/1']"));
+  });
+
+  it("grabs the clicked image with its own post's permalink and author", () => {
+    const res = scrapeElementFixture(pageUrl, mediaTabHtml, "img[src*='MEDOne']");
+    expect(res.posts).toHaveLength(1);
+    expect(res.posts[0].contentUrl).toBe("https://pbs.twimg.com/media/MEDOne?format=jpg&name=orig");
+    expect(res.posts[0]).toHaveSource("https://x.com/kyo_zip/status/1922270705929883875");
+    expect(res.posts[0].pageUrl).toBe("https://x.com/kyo_zip/status/1922270705929883875");
+    expect(res.posts[0]).toHaveTag("kyo_zip", "artist");
+    expect(res.posts[0]).toHaveTagProfileUrl("kyo_zip", "https://x.com/kyo_zip");
+    expect(res.posts[0].uploadMode).toBe("content");
+  });
+
+  it("grabs only the clicked photo of a multi-image cell (each photo is its own anchor)", () => {
+    const res = scrapeElementFixture(pageUrl, mediaTabHtml, "img[src*='MEDThree']");
+    expect(res.posts).toHaveLength(1);
+    expect(res.posts[0].contentUrl).toBe("https://pbs.twimg.com/media/MEDThree?format=jpg&name=orig");
+    expect(res.posts[0]).toHaveSource("https://x.com/kyo_zip/status/1922270705929883876");
   });
 });
 

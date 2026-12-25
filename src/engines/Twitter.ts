@@ -368,6 +368,12 @@ export default class Twitter extends ScrapeEngineBase {
    * status links (links into a status other than the article's own): the next
    * level up always also contains the article's own landmarks. This covers
    * quoted text too, which is not itself wrapped in a status link.
+   *
+   * The profile media tab's grid has no articles at all: each cell image sits
+   * in its own /status/<id>/photo/<n> anchor inside a cellInnerDiv list item.
+   * When no document article carries the anchor's status and no lightbox is
+   * open, that anchor itself is the post container (scrapeQuoteCard reads its
+   * href and its img).
    */
   findPostContainer(target: Element): Element | null {
     const article = target.closest("article[data-testid='tweet']") ?? target.closest("article");
@@ -380,7 +386,8 @@ export default class Twitter extends ScrapeEngineBase {
       // own href names the owning status; the document's article with the
       // matching canonical status is the container.
       const doc = target.ownerDocument;
-      const overlayStatus = canonicalStatusFromHref(target.closest("a[href*='/status/']")?.getAttribute("href"));
+      const statusAnchor = target.closest("a[href*='/status/']");
+      const overlayStatus = canonicalStatusFromHref(statusAnchor?.getAttribute("href"));
       if (doc && overlayStatus) {
         let best: Element | undefined;
         for (const candidate of Array.from(doc.querySelectorAll("article"))) {
@@ -397,7 +404,17 @@ export default class Twitter extends ScrapeEngineBase {
           return best;
         }
       }
-      return target.closest("div[role=dialog]");
+      const dialog = target.closest("div[role=dialog]");
+      if (dialog) {
+        return dialog;
+      }
+      // No article carries the status and no lightbox is open: the anchor is
+      // the post (media-tab grid cell). Only for canonical status hrefs -
+      // anything else is not a permalink and would scrape without a source.
+      if (statusAnchor && overlayStatus) {
+        return statusAnchor;
+      }
+      return null;
     }
 
     const ownStatusId = canonicalStatusFromArticle(article)?.id;
@@ -450,12 +467,18 @@ export default class Twitter extends ScrapeEngineBase {
   /**
    * Scrapes a condensed quote card as a post of its own. The card carries no
    * author identity - handle and permalink both come from its single status
-   * link (<author>/status/<id>/photo/1).
+   * link (<author>/status/<id>/photo/1). The container itself may BE that
+   * link: the profile media tab's cells resolve to their /status/ wrapper
+   * anchor (querySelector only sees descendants, so the container's own href
+   * must be probed too).
    */
   private scrapeQuoteCard(card: Element): ScrapeResult {
     const result = new ScrapeResult(this.name);
 
-    const match = card.querySelector("a[href*='/status/']")?.getAttribute("href")?.match(/\/([^/]+)\/status\/(\d+)/);
+    const statusLink = card.matches("a[href*='/status/']")
+      ? (card as HTMLAnchorElement)
+      : card.querySelector<HTMLAnchorElement>("a[href*='/status/']");
+    const match = statusLink?.getAttribute("href")?.match(/\/([^/]+)\/status\/(\d+)/);
     const source = match ? `https://x.com/${match[1]}/status/${match[2]}` : undefined;
     const artist = match ? artistTagFromHandle(match[1]) : undefined;
 
