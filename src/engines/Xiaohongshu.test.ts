@@ -265,6 +265,32 @@ describe("get xiaohongshu note viewer overlay (fixture)", () => {
   });
 });
 
+describe("get xiaohongshu overlay author profile url canonicalization (fixture)", () => {
+  // Real rednote overlay markup: the author row's href carries tracking
+  // params (xsec_token etc.). The profile url is rebuilt on the canonical
+  // host without them, matching the state-path profile urls.
+  const pageUrl =
+    "https://www.rednote.com/discovery/item/6ae339a0000000002b010e55?xsec_token=ABp3S2vfP8R4s2aGcXAT4ekB8blcaN218xAu9HpxThevg=&xsec_source=pc_like";
+  const html = `<html><body>
+    <div id="noteContainer" class="note-container">
+      <div class="note-slider">
+        <div class="swiper-slide"><div class="img-container"><img src="https://sns-web-i10.rednotecdn.com/202611020318/x/notes_pre_post/img1!nd_dft_wgth_webp_3"></div></div>
+      </div>
+      <div class="author-container"><a class="name" href="/user/profile/5a?xsec_token=ABNrj4EG-jQ4tsUgfSTYb_C3ECcTRtSt-4LcoaSVqafPw=&xsec_source=pc_note&channel_type=web_user_page&parent_page_channel_type=web_user_board">Overlay Artist</a></div>
+    </div>
+    <script>window.__INITIAL_STATE__={"note":{"noteDetailMap":{"undefined":{"note":{}}}}}</script>
+    </body></html>`;
+  let res: ScrapeResults;
+
+  beforeAll(() => {
+    res = scrapeFixture(pageUrl, html);
+  });
+
+  it("should rebuild the author href as a canonical profile url", () => {
+    expect(res.posts[0]).toHaveTagProfileUrl("overlay_artist", "https://www.xiaohongshu.com/user/profile/5a");
+  });
+});
+
 describe("get xiaohongshu note skips placeholder map entries (fixture)", () => {
   // The browsed id is missing from the map; the first-entry fallback must
   // skip the empty "undefined" placeholder and use a real note entry.
